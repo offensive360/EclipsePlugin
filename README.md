@@ -66,6 +66,7 @@ Right-click a finding for:
 - 4-hour timeout for large projects
 - Base64 code snippet decoding
 - Identical file exclusion rules as VS/AS/VSCode plugins
+- Symbolic links in a project are not followed and not uploaded
 - Check for Updates notification
 
 ## Support

@@ -16,6 +16,8 @@ public class Zipper {
 
     /**
      * Zips the project directory while respecting exclusion rules.
+     * Symbolic links are never packed and never followed, and nothing whose real path
+     * lies outside the project directory is packed.
      * Returns the path to the created zip file.
      */
     public static File zipProject(String projectPath, IProgressMonitor monitor) throws IOException {
@@ -24,12 +26,14 @@ public class Zipper {
             throw new IOException("Project directory does not exist: " + projectPath);
         }
 
+        // Real path of the directory being packed; every packed file must lie inside it.
+        Path basePath = projectDir.toPath().toRealPath();
+
         File tempZip = File.createTempFile("o360scan_", ".zip");
         tempZip.deleteOnExit();
 
         try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(tempZip))) {
             zos.setLevel(6);
-            Path basePath = projectDir.toPath();
 
             Files.walkFileTree(basePath, new SimpleFileVisitor<>() {
                 @Override
@@ -41,6 +45,8 @@ public class Zipper {
                         if (FileExclusions.shouldExcludeFolder(folderName)) {
                             return FileVisitResult.SKIP_SUBTREE;
                         }
+                        // A folder that leads out of the project (a Windows junction, for example) is not entered.
+                        if (!isInsideProject(basePath, dir)) return FileVisitResult.SKIP_SUBTREE;
                     }
                     return FileVisitResult.CONTINUE;
                 }
@@ -48,6 +54,9 @@ public class Zipper {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                     if (monitor != null && monitor.isCanceled()) return FileVisitResult.TERMINATE;
+
+                    // Symbolic links are left out; the walk does not follow them either.
+                    if (attrs.isSymbolicLink() || !isInsideProject(basePath, file)) return FileVisitResult.CONTINUE;
 
                     File f = file.toFile();
                     if (FileExclusions.shouldExcludeFile(f)) return FileVisitResult.CONTINUE;
@@ -80,6 +89,7 @@ public class Zipper {
 
     /**
      * Computes MD5 hashes of all source files in the project (respecting exclusion rules).
+     * The same files are hashed that zipProject packs: symbolic links are left out.
      * Returns a map of relative path to MD5 hash.
      */
     public static Map<String, String> computeFileHashes(String projectPath) {
@@ -87,8 +97,8 @@ public class Zipper {
         File projectDir = new File(projectPath);
         if (!projectDir.exists()) return hashes;
 
-        Path basePath = projectDir.toPath();
         try {
+            Path basePath = projectDir.toPath().toRealPath();
             Files.walkFileTree(basePath, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
@@ -96,12 +106,15 @@ public class Zipper {
                         if (FileExclusions.shouldExcludeFolder(dir.getFileName().toString())) {
                             return FileVisitResult.SKIP_SUBTREE;
                         }
+                        if (!isInsideProject(basePath, dir)) return FileVisitResult.SKIP_SUBTREE;
                     }
                     return FileVisitResult.CONTINUE;
                 }
 
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (attrs.isSymbolicLink() || !isInsideProject(basePath, file)) return FileVisitResult.CONTINUE;
+
                     File f = file.toFile();
                     if (FileExclusions.shouldExcludeFile(f)) return FileVisitResult.CONTINUE;
 
@@ -136,5 +149,17 @@ public class Zipper {
             O360Logger.error("Error walking project for hashes", e);
         }
         return hashes;
+    }
+
+    /**
+     * True if the real path of the given file or folder lies inside the project directory.
+     * basePath must be a real path itself.
+     */
+    private static boolean isInsideProject(Path basePath, Path path) {
+        try {
+            return path.toRealPath().startsWith(basePath);
+        } catch (IOException e) {
+            return false;
+        }
     }
 }

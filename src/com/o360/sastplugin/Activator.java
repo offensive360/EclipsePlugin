@@ -7,7 +7,7 @@ import org.osgi.framework.BundleContext;
 public class Activator extends AbstractUIPlugin {
 
     public static final String PLUGIN_ID = "com.offensive360.sastplugin";
-    public static final String PLUGIN_VERSION = "2.2.0";
+    public static final String PLUGIN_VERSION = "2.2.1";
 
     public static final String PREF_SERVER_URL = "o360.serverUrl";
     public static final String PREF_ACCESS_TOKEN = "o360.accessToken";
